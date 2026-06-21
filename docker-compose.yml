@@ -1,0 +1,90 @@
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: queueup_nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - ./laravel/public:/var/www/html/public:ro
+    depends_on:
+      - laravel
+      - fastapi
+    networks:
+      - queueup
+
+  laravel:
+    build:
+      context: ./laravel
+      dockerfile: Dockerfile
+    container_name: queueup_laravel
+    restart: unless-stopped
+    env_file:
+      - ./laravel/.env
+    volumes:
+      - ./laravel:/var/www/html
+      - laravel_vendor:/var/www/html/vendor
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - queueup
+
+  fastapi:
+    build:
+      context: ./fastapi
+      dockerfile: Dockerfile
+    container_name: queueup_fastapi
+    restart: unless-stopped
+    env_file:
+      - ./fastapi/.env
+    volumes:
+      - ./fastapi:/app
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - queueup
+
+  mysql:
+    image: mysql:8.0
+    container_name: queueup_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: queueup
+      MYSQL_USER: queueup
+      MYSQL_PASSWORD: queueup_secret
+      MYSQL_ROOT_PASSWORD: root_secret
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uqueueup", "-pqueueup_secret"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - queueup
+
+  redis:
+    image: redis:7-alpine
+    container_name: queueup_redis
+    restart: unless-stopped
+    networks:
+      - queueup
+
+networks:
+  queueup:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  laravel_vendor:
